@@ -87,6 +87,8 @@ class LLMConfig:
     max_tokens: int = 8192
     timeout_seconds: int = 300
     verify_ssl: bool = True
+    # 사내 CA 로 서명한 엔드포인트 — 검증을 끄지 말고 CA 묶음(PEM) 경로를 준다.
+    ca_bundle: str = ""
     max_concurrency: int | None = None
     max_rule_effects_per_request: int | None = None
 
@@ -191,6 +193,7 @@ def _build_llm_config(raw: dict, source: str) -> LLMConfig:
     verify_ssl = raw.get("verify_ssl", True)
     if not isinstance(verify_ssl, bool):
         raise RuntimeError(f"verify_ssl must be boolean in {source}")
+    ca_bundle = _require_string(raw, "ca_bundle", source, default="")
     max_tokens = _require_positive_integer(raw, "max_tokens", source, default=8192)
     timeout_seconds = _require_positive_integer(raw, "timeout_seconds", source, default=300)
     max_concurrency = raw.get("max_concurrency")
@@ -237,6 +240,7 @@ def _build_llm_config(raw: dict, source: str) -> LLMConfig:
         max_tokens=max_tokens,
         timeout_seconds=timeout_seconds,
         verify_ssl=verify_ssl,
+        ca_bundle=ca_bundle,
         max_concurrency=max_concurrency,
         max_rule_effects_per_request=max_rule_effects_per_request,
         sampling=SamplingConfig(

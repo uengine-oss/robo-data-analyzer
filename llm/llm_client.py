@@ -19,6 +19,7 @@ reasoning_effort 의 cross-provider 매핑 — **표준 키만 코드가 자동 
 """
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any, Optional
 
@@ -29,6 +30,8 @@ from langchain_openai import ChatOpenAI
 
 from shared.config.app_settings import SETTINGS
 from llm.configs.config_loader import LLMConfig, load_llm_config
+
+logger = logging.getLogger(__name__)
 
 
 # LangChain의 별도 전역 cache가 조용히 개입하지 못하게 한다. Analyzer의 유일한 영속
@@ -187,10 +190,15 @@ def _build_openai_compatible_client(
     if cfg.extra_body:
         kwargs["extra_body"] = dict(cfg.extra_body)
 
-    # 자체 인증서 환경 — verify_ssl=False 면 httpx Client 의 verify=False 주입.
-    if not cfg.verify_ssl:
-        kwargs["http_client"] = httpx.Client(verify=False)
-        kwargs["http_async_client"] = httpx.AsyncClient(verify=False)
+    # 자체 인증서 환경 — 먼저 ca_bundle(사내 CA PEM)로 검증한다. 검증 끄기(verify_ssl=False)는
+    # 운영자가 설정 파일에 명시할 때만 남겨 둔 마지막 수단이다(포스코 설정은 둘 다 true).
+    if cfg.ca_bundle:
+        kwargs["http_client"] = httpx.Client(verify=cfg.ca_bundle)
+        kwargs["http_async_client"] = httpx.AsyncClient(verify=cfg.ca_bundle)
+    elif not cfg.verify_ssl:
+        logger.warning("LLM 엔드포인트 인증서 검증을 끈다(verify_ssl=false) — ca_bundle 을 쓰는 편이 낫다")
+        kwargs["http_client"] = httpx.Client(verify=False)  # nosec B501 # 설정 파일에 verify_ssl: false 를 명시한 때만 · 기본 true
+        kwargs["http_async_client"] = httpx.AsyncClient(verify=False)  # nosec B501 # 위와 같음
 
     return ChatOpenAI(**kwargs)
 

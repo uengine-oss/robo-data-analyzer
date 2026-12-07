@@ -156,7 +156,10 @@ def _link(
                     f"semantics: {node.file_path}:{node.start_line} "
                     f"({node.id}, {node.label})"
                 )
-            assert routine is not None
+            if routine is None:
+                raise DbmsDataAccessContractError(
+                    f"table access has no owning routine: {node.file_path}:{node.start_line}"
+                )
             key = (routine.id, table.id, relation, operation)
             edges_by_product.setdefault(
                 key,

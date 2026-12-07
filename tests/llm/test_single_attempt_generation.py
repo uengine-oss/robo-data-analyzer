@@ -38,6 +38,7 @@ class ProviderRetryBoundaryTest(unittest.TestCase):
             reasoning_effort="none",
             extra_body={},
             verify_ssl=True,
+            ca_bundle="",
             api_base=None,
         )
 

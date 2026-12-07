@@ -273,14 +273,14 @@ def _sequence(node: SemanticExpressionNode) -> ResolvedExpression:
     separators = tuple(token.text for token in node.tokens)
     if not separators:
         return _collapsed(node)
-    if any(token != "," for token in separators) or len(node.children) != len(separators) + 1:
+    if any(token != "," for token in separators) or len(node.children) != len(separators) + 1:  # nosec B105 # 구분자 비교 · 비밀번호 아님
         raise ExpressionSemanticError("expression sequence population mismatch")
     return SequenceExpression(node.source_range, tuple(_resolve(child) for child in node.children))
 
 
 def _syntax(node: SemanticExpressionNode) -> ResolvedExpression:
     spellings = tuple(token.text for token in node.tokens)
-    if spellings and all(token == "," for token in spellings):
+    if spellings and all(token == "," for token in spellings):  # nosec B105 # 구분자 비교 · 비밀번호 아님
         return _sequence(node)
     return _collapsed(node)
 

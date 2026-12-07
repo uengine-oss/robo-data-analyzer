@@ -97,7 +97,7 @@ def predict_cached(model_name: str, pairs: list[tuple[str, str]]) -> list[float]
     miss_idx, miss_pairs, miss_keys = [], [], []
     for i, (q, psg) in enumerate(pairs):
         # model 포함 — ce_model 교체 시 옛 점수 재사용 방지.
-        key = hashlib.md5(f"{model_name}\x00{q}\x00{psg}".encode("utf-8")).hexdigest()
+        key = hashlib.md5(f"{model_name}\x00{q}\x00{psg}".encode("utf-8"), usedforsecurity=False).hexdigest()  # nosemgrep: insecure-hash-algorithm-md5 — 재채점 캐시 키(보안 용도 아님)
         if key in cache:
             out[i] = cache[key]
         else:

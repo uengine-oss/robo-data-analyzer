@@ -1598,8 +1598,11 @@ def _validate_symbol_closure(
                 "symbol.payload.definitionFactId",
                 f"missing definition {fact.definition_fact_id!r}",
             )
-        assert definition.scope_range is not None
-        assert definition.visibility_start_offset is not None
+        if definition.scope_range is None or definition.visibility_start_offset is None:
+            raise _fail(
+                "symbol.payload.definitionFactId",
+                f"definition {fact.definition_fact_id!r} has no scope",
+            )
         if not (
             definition.visibility_start_offset <= fact.symbol_range.char_offset
             and definition.scope_range.char_offset <= fact.symbol_range.char_offset

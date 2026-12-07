@@ -44,7 +44,8 @@ model: Qwen/Qwen3-72B-Instruct
 max_tokens: 8192
 timeout_seconds: 300
 max_rule_effects_per_request: 128 # 실측된 배포만 설정. 행 하나는 분할하지 않음
-verify_ssl: true                # 사내 자체 인증서면 false
+verify_ssl: true                # 끄지 말 것 — 사내 자체 인증서면 아래 ca_bundle 을 준다
+ca_bundle: ""                   # 사내 CA 묶음(PEM) 경로. 비우면 시스템 CA
 sampling:
   temperature: 0.0
   top_p: 1.0
@@ -74,7 +75,8 @@ ROBO_LLM_CONFIG=myco_vllm_qwen
 | `timeout_seconds` | ✅ | LLM 호출 타임아웃. |
 | `max_concurrency` |  | 배포가 동시에 실제 처리할 수 있는 요청 수. |
 | `max_rule_effects_per_request` |  | 해당 배포에서 검증한 Rule effect 응답 한도. 미설정 시 인위적 한도를 두지 않으며, 한 행은 절대 분할하지 않는다. |
-| `verify_ssl` | ✅ | SSL 검증 (사내 자체 인증서면 `false`). |
+| `verify_ssl` | ✅ | SSL 검증. 기본 `true` — 끄면 경고 기록이 남는다. |
+| `ca_bundle` |  | 사내 자체 인증서면 그 CA 묶음(PEM) 경로. 검증을 끄는 대신 쓴다. |
 | `sampling.temperature` | ✅ | 표준 sampling — 모든 provider 공통. |
 | `sampling.top_p` | ✅ | 표준 sampling — 모든 provider 공통. |
 | `reasoning_effort` | ✅ | `none` / `low` / `medium` / `high`. **cross-provider 추상화** — 코드가 provider 별 키로 자동 변환. |

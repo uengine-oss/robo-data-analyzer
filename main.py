@@ -48,4 +48,4 @@ async def health() -> dict:
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=15502)
+    uvicorn.run(app, host="0.0.0.0", port=15502)  # nosec B104 # 직접 실행(개발)용 · 이미지는 컨테이너 안에서만 듣는다

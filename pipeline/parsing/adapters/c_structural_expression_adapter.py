@@ -104,7 +104,7 @@ def _range(value) -> SemanticSourceRange:
 
 
 def _token_category(token: SyntaxTokenEvidence) -> str:
-    if token.token_kind == "Identifier":
+    if token.token_kind == "Identifier":  # nosec B105 # 토큰 종류 비교 · 비밀번호 아님
         return "identifier"
     if token.token_kind in _LITERAL_TOKENS or token.token_kind.endswith("Constant"):
         return "literal"
