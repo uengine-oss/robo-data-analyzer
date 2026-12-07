@@ -7,7 +7,8 @@ langchain>=1.0.0
 langchain-core>=1.0.0
 langchain-openai>=1.0.0
 langchain-anthropic>=1.0.0
-langgraph>=1.0.0
+langgraph>=1.2.14  # 12-07 CVE-2026-118667(경로 넘김) — 1.2.14 에서 고침
+langgraph-sdk>=0.4.6  # 같은 CVE — 0.4.6 에서 고침
 langgraph-checkpoint>=2.1.0
 
 # 데이터 검증
@@ -57,6 +58,8 @@ httpx>=0.28.0
 #  포장 런타임이 깨졌다 — done13 §263)
 pyjwt>=2.14.0       # 치명 1 + 고위험 5 — mcp 가 끌고 온다
 urllib3>=2.8.0      # 고위험 2 — requests 가 끌고 온다
-filelock>=4.2.1     # 고위험 1 — torch · huggingface-hub 가 끌고 온다
+filelock>=4.3.0     # 고위험 1 — torch · huggingface-hub 가 끌고 온다
+#                     4.3.0 — 12-07 측정 중간 5·낮음 25(<4.3.0) 를 벗어나는 판.
 #                     CVE-2026-112940. 영향 범위가 >=3.20.4,<=4.2.0 이라
 #                     **4.2.1** 이 벗어나는 가장 작은 판이다(2026-10-26 실측).
+setuptools>=84.1.0  # 12-07 GHSA-xmj3-9gf7-h52w(낮음 · 경로 넘김) — 84.1.0 에서 고침
