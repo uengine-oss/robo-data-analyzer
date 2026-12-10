@@ -1,6 +1,6 @@
 """재채점(CE) 모델을 실을 수 없을 때 — 검색이 멈추지 않고 BM25 점수로 대신한다.
 
-폐쇄망(포스코)에서는 HF Hub 에 닿지 못해 CrossEncoder 로드가 OSError 로 끝난다(2026-11-17 재현).
+폐쇄망에서는 HF Hub 에 닿지 못해 CrossEncoder 로드가 OSError 로 끝난다(2026-11-17 재현).
 예전에는 그 예외가 검색 전체를 멈췄다.
 """
 from __future__ import annotations

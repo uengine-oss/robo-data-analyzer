@@ -191,7 +191,7 @@ def _build_openai_compatible_client(
         kwargs["extra_body"] = dict(cfg.extra_body)
 
     # 자체 인증서 환경 — 먼저 ca_bundle(사내 CA PEM)로 검증한다. 검증 끄기(verify_ssl=False)는
-    # 운영자가 설정 파일에 명시할 때만 남겨 둔 마지막 수단이다(포스코 설정은 둘 다 true).
+    # 운영자가 설정 파일에 명시할 때만 남겨 둔 마지막 수단이다(납품 설정은 둘 다 true).
     if cfg.ca_bundle:
         kwargs["http_client"] = httpx.Client(verify=cfg.ca_bundle)
         kwargs["http_async_client"] = httpx.AsyncClient(verify=cfg.ca_bundle)

@@ -19,9 +19,9 @@ sealed_model_runtime_capabilities:
     model_page: https://developers.openai.com/api/docs/models/gpt-4.1
     verified_at: 2026-10-29
     note: >-
-      POSCO 납품용. 이 조직이 실제로 쓰는 모델과 같은 것을 고른 것이다 —
+      납품처가 실제로 쓰는 모델과 같은 것을 고른 것이다 —
       msa-ez/platform v1.0.30 의 docker-compose.yml 이
-      AI_MODEL="openai:gpt-4.1-2025-04-14" 를 쓴다. P-GPT(사내 게이트웨이)는
+      AI_MODEL="openai:gpt-4.1-2025-04-14" 를 쓴다. 사내 AI 게이트웨이는
       OpenAI 모델을 공식 API 형식 그대로 중계하므로 한계는 OpenAI 모델 페이지가
       출처다. context 1,047,576 · max output 32,768 을 그 페이지에서 확인했다
       (2026-10-29).

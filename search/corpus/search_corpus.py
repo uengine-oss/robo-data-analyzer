@@ -96,7 +96,7 @@ def load_corpus(*, session=None) -> Corpus:
         )
     # 차원은 **불러온 벡터로** 센다. Cypher 의 size(node._search_embedding) 는 Ontological DB 가
     # 벡터를 배열이 아닌 값으로 돌려줘 "cannot get array length of a scalar" 로 검색 전체가 멈췄다
-    # (2026-11-17 posco-web 판 실측). Neo4j 에서도 같은 결과다.
+    # (2026-11-17 납품판 실측). Neo4j 에서도 같은 결과다.
     vectors = _load_vectors(session, [row["id"] for row in rows])
     dimensions = {len(vector) for vector in vectors}
     if len(dimensions) != 1 or 0 in dimensions:
