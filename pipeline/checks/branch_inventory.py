@@ -496,6 +496,28 @@ class BranchInventory:
             branch is not None and branch.start == relative and branch.children
         )
 
+    def shared_line_conditions(self) -> dict[int, tuple[Branch, ...]]:
+        """줄 좌표 하나에 조건 있는 분기가 겹쳐 그 줄 대표가 판정을 대신 못 하는 자리.
+
+        한 줄 ``if (c) a(); else b();`` 는 IF 와 ELSE 가 같은 줄에서 시작하고, 대표는
+        더 깊은 ELSE(조건 없음)다. 그러면 그 줄 행이 then 팔 효과까지 ELSE 쪽에 싣게 되고,
+        제어 노드에 열 좌표가 없어 두 팔을 나눌 수 없다. 반환: 절대 줄 → 그 줄에서 시작하는
+        조건 있는 분기들. 조건 있는 분기가 하나뿐이고 그것이 대표인 줄(여러 줄
+        ``} else if (b) {`` 등)은 포함하지 않는다.
+        """
+        chosen = self._chosen_by_line()
+        result: dict[int, tuple[Branch, ...]] = {}
+        for line, representative in chosen.items():
+            conditioned = tuple(
+                branch for branch in self.all_branches
+                if branch.start == line and branch.condition.strip()
+            )
+            if len(conditioned) > 1 or (
+                len(conditioned) == 1 and conditioned[0] is not representative
+            ):
+                result[line + self.line_offset] = conditioned
+        return result
+
     def _chosen_by_line(self) -> dict[int, Branch]:
         by_line: dict[int, list[Branch]] = {}
         for branch in self.all_branches:

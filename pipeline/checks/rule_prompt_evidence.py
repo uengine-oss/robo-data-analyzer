@@ -180,6 +180,16 @@ def _condition_source(
     branch = inventory.at_line(line)
     if branch is not None and branch.condition.strip():
         return branch.condition.strip()
+    # 한 줄 `if (c) a(); else b();` 는 IF 와 ELSE 가 같은 줄에서 시작한다. 줄 대표는
+    # 더 깊은 ELSE(조건 없음)라 위 두 경로가 비지만, else 행이 부정하는 짝 판정은 같은
+    # 줄에서 시작하는 조건 있는 분기로 실재한다 — 그 원문을 그대로 쓴다(창작 아님).
+    starting = [
+        candidate for candidate in inventory.all_branches
+        if candidate.start + inventory.line_offset == line
+        and candidate.condition.strip()
+    ]
+    if starting:
+        return inventory._most_specific(starting).condition.strip()
     raise ValueError(f"branch condition source missing at line {line}")
 
 

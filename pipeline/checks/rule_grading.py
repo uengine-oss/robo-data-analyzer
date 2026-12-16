@@ -32,6 +32,7 @@ from pipeline.models.rule_expression import (
 )
 from pipeline.checks.branch_inventory import BranchInventory
 from pipeline.checks.rule_prompt_evidence import expected_rule_condition
+from pipeline.checks.rule_obligations import required_rule_rows
 from pipeline.checks.evidence_matching import (
     resolve_qualified_name,
     source_fragment_present,
@@ -534,12 +535,9 @@ def grade_rules(
     거절하지 않도록 창작 검사 풀에만 합류한다 — F() 필드 원문 검사는 소스 전용 불변.
     """
     rows = inventory.table_rows()
-    rule_rows = {
-        row["line"]
-        for row in rows
-        if row["role"] in ("decision", "complement", "entry", "continuation")
-        or (row["role"] in ("exit", "handler") and not row.get("in_branch"))
-    }
+    # 규칙 의무 행은 한 정의(rule_obligations)를 따른다 — 줄 좌표로 팔을 나눌 수 없는
+    # 행은 거기서 빠지고 finding 으로 남는다.
+    rule_rows = set(required_rule_rows(inventory))
     # 분기 안 종료문 행 — anchor 로는 정당하지만 규칙 의무(누락 뺄셈 대상)는 아니다.
     optional_rows = {
         row["line"]

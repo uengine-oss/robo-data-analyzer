@@ -18,7 +18,13 @@ from pipeline.models.rule_condition_ir import attach_rule_condition_projection
 from pipeline.models.rule_materialization import materialize_rule_items
 from pipeline.checks.audit_artifact_paths import audit_file_stem
 from pipeline.checks.branch_inventory import BranchInventory
-from pipeline.checks.rule_obligations import required_rule_rows
+from pipeline.checks.rule_obligations import (
+    required_rule_rows,
+    unseparated_rule_rows,
+)
+from pipeline.execution.quality_finding_log import record_analysis_findings
+from pipeline.models.analysis_finding import AnalysisFinding
+from shared.events.runtime_logger import log_warning
 from pipeline.checks.rule_prompt_evidence import rule_evidence
 
 
@@ -72,6 +78,7 @@ def persist_rule_audit(
     run_dir = active_run_dir()
     if run_dir is None:
         return
+    _record_unseparated_rows(routine, inventory)
     directory = run_dir / RULE_AUDIT_DIRECTORY
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{audit_file_stem(routine.id)}.json"
@@ -88,6 +95,37 @@ def persist_rule_audit(
             separators=(",", ":"),
         ),
         encoding="utf-8",
+    )
+
+
+def unseparated_row_findings(
+    routine: CodeNode, inventory: BranchInventory,
+) -> list[AnalysisFinding]:
+    """Rule 의무에서 빠진 행(줄 좌표로 팔을 나눌 수 없음)을 행마다 finding 하나로."""
+    return [
+        AnalysisFinding(
+            concern="branch_inventory",
+            status="unavailable",
+            target_id=f"{routine.id}::R-{line}",
+            coordinates=(line,),
+            reasons=(reason,),
+            evidence_rule="branch-inventory/shared-line-arms",
+        )
+        for line, reason in sorted(unseparated_rule_rows(inventory).items())
+    ]
+
+
+def _record_unseparated_rows(routine: CodeNode, inventory: BranchInventory) -> None:
+    findings = unseparated_row_findings(routine, inventory)
+    if not findings:
+        return
+    record_analysis_findings(findings)
+    log_warning(
+        "rule_audit",
+        "rule_rows_unseparated",
+        "한 줄에 분기 팔이 겹쳐 규칙에서 뺀 행이 있음(finding 으로 남김)",
+        code_id=routine.id,
+        coordinates=[finding.coordinates[0] for finding in findings],
     )
 
 
