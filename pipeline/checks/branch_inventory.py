@@ -159,6 +159,10 @@ class Branch:
     direct_terminates: bool = False
     sequence_guard_lines: tuple[int, ...] = ()
     children: list["Branch"] = field(default_factory=list)
+    # 한 줄 ``if (c) a(); else b();`` 에서 then 팔만 규칙이 되는 판정일 때, 같은 줄에서
+    # 시작해 규칙이 되지 않는 대안 팔(ELSE). 이 판정이 그 줄의 대표가 되고 직접 효과는
+    # 구조 부모가 자기인 사실만 갖는다. 대안 팔은 finding 으로만 남는다.
+    split_alternative: "Branch | None" = field(default=None, repr=False, compare=False)
 
     def ancestors(self) -> list["Branch"]:
         chain, node = [], self.parent
@@ -401,6 +405,14 @@ class BranchInventory:
         """Return distinct parser call occurrences owned by one Rule row."""
         owned_lines = frozenset(self.direct_evidence_lines(absolute_line))
         owned_callees = self.direct_callees(absolute_line)
+        branch = self.at_line(absolute_line)
+        split_owner = (
+            branch.node_id
+            if branch is not None
+            and branch.split_alternative is not None
+            and branch.start == absolute_line - self.line_offset
+            else None
+        )
         return tuple(sorted(
             (
                 occurrence
@@ -409,6 +421,7 @@ class BranchInventory:
                 if occurrence.presence_status == "active"
                 if occurrence.line + self.line_offset in owned_lines
                 and occurrence.callee.lower() in owned_callees
+                if split_owner is None or occurrence.owner_control == split_owner
             ),
             key=lambda item: (
                 item.line,
@@ -462,7 +475,9 @@ class BranchInventory:
         판정 기준은 **깊이**다. 같은 줄에서 시작하는 둘 중 안쪽(자손)이 더 구체적인 결정을
         한다. 노드 타입 이름으로 고르지 않는다 — 언어마다 이름이 다르다.
         """
-        return max(group, key=lambda b: (len(b.ancestors()), len(b.cond_values)))
+        return max(group, key=lambda b: (
+            b.split_alternative is not None, len(b.ancestors()), len(b.cond_values),
+        ))
 
     def at_line(self, line: int) -> "Branch | None":
         """그 줄에서 시작하는 분기. 없으면 그 줄을 품는 가장 안쪽 분기."""
@@ -493,8 +508,40 @@ class BranchInventory:
         relative = absolute_line - self.line_offset
         branch = self.at_line(absolute_line)
         return bool(
-            branch is not None and branch.start == relative and branch.children
+            branch is not None and branch.start == relative and any(
+                child is not branch.split_alternative for child in branch.children
+            )
         )
+
+    def dropped_alternative_arms(self) -> dict[int, Branch]:
+        """규칙이 되지 않은 한 줄 대안 팔 — 절대 줄 → 그 ELSE 분기."""
+        return {
+            branch.start + self.line_offset: branch.split_alternative
+            for branch in self.all_branches
+            if branch.split_alternative is not None
+        }
+
+    def shared_line_conditions(self) -> dict[int, tuple[Branch, ...]]:
+        """줄 좌표 하나에 조건 있는 분기가 겹쳐 그 줄 대표가 판정을 대신 못 하는 자리.
+
+        한 줄 ``if (c) a(); else b();`` 는 IF 와 ELSE 가 같은 줄에서 시작하고, 대표는
+        더 깊은 ELSE(조건 없음)다. 그러면 그 줄 행이 then 팔 효과까지 ELSE 쪽에 싣게 되고,
+        제어 노드에 열 좌표가 없어 두 팔을 나눌 수 없다. 반환: 절대 줄 → 그 줄에서 시작하는
+        조건 있는 분기들. 조건 있는 분기가 하나뿐이고 그것이 대표인 줄(여러 줄
+        ``} else if (b) {`` 등)은 포함하지 않는다.
+        """
+        chosen = self._chosen_by_line()
+        result: dict[int, tuple[Branch, ...]] = {}
+        for line, representative in chosen.items():
+            conditioned = tuple(
+                branch for branch in self.all_branches
+                if branch.start == line and branch.condition.strip()
+            )
+            if len(conditioned) > 1 or (
+                len(conditioned) == 1 and conditioned[0] is not representative
+            ):
+                result[line + self.line_offset] = conditioned
+        return result
 
     def _chosen_by_line(self) -> dict[int, Branch]:
         by_line: dict[int, list[Branch]] = {}
@@ -1262,6 +1309,88 @@ def _region_has_effect(region: EffectRegion) -> bool:
     )
 
 
+def _single_line_arms(
+    line: int,
+    group: Sequence[Branch],
+    statements: Sequence[StatementFact],
+    call_occurrences: Sequence[CallOccurrenceFact],
+    table_ops: Sequence[tuple[int, str, str]],
+) -> tuple[Branch | None, Branch | None]:
+    """한 줄 ``if (c) a(); else b();`` 이고 그 줄 효과마다 소속 팔을 아는가.
+
+    조건 있는 판정 하나와 그 자식 ELSE 하나가 같은 줄에서 시작하고 끝나며, 그 줄의
+    대입 · 종료 · 효과 호출이 전부 둘 중 하나를 구조 부모로 가져야 한다. 하나라도
+    모르면(구조 부모를 싣지 않는 리더 · 생성자 호출 · DML 좌표 등) 나누지 않는다 —
+    그 줄은 finding 경로로 간다.
+    """
+    conditioned = [branch for branch in group if branch.condition.strip()]
+    if len(conditioned) != 1 or len(group) != 2:
+        return None, None
+    decision = conditioned[0]
+    alternative = next(branch for branch in group if branch is not decision)
+    if (
+        decision.prompt_role() != "decision"
+        or alternative.prompt_role() != "complement"
+        or alternative.parent is not decision
+        or decision.end != line
+        or alternative.end != line
+        or any(start <= line <= end for start, end in (
+            (child.start, child.end) for child in alternative.children
+        ))
+    ):
+        return None, None
+    if any(table_line == line for table_line, _op, _table in table_ops):
+        return None, None
+    arms = {decision.node_id, alternative.node_id}
+    owners = [
+        fact.owner_control for fact in statements if fact.start == line
+    ] + [
+        occurrence.owner_control
+        for occurrence in call_occurrences
+        if occurrence.line == line
+        and occurrence.structural_role == "effect"
+        and occurrence.presence_status == "active"
+    ]
+    if not owners or any(owner not in arms for owner in owners):
+        return None, None
+    return decision, alternative
+
+
+def _apply_then_arm_facts(
+    decision: Branch,
+    split: SplitSource,
+    statements: Sequence[StatementFact],
+    call_occurrences: Sequence[CallOccurrenceFact],
+) -> None:
+    """한 줄 판정의 직접 효과를 구조 부모가 자기인 사실(then 팔)로만 채운다."""
+    line = decision.start
+    owned_statements = tuple(
+        fact for fact in statements
+        if fact.start == line and fact.owner_control == decision.node_id
+    )
+    owned_calls = tuple(
+        (occurrence.line, occurrence.callee)
+        for occurrence in call_occurrences
+        if occurrence.line == line
+        and occurrence.structural_role == "effect"
+        and occurrence.presence_status == "active"
+        and occurrence.owner_control == decision.node_id
+    )
+    returns, assignments, calls, effects = _ast_line_facts(
+        owned_statements, owned_calls, line, line,
+    )
+    decision.return_expressions = returns
+    decision.assignment_pairs = assignments
+    decision.callees = calls
+    decision.statement_effects = effects
+    decision.direct_evidence_lines = (line,) if (owned_statements or owned_calls) else ()
+    decision.direct_terminates = bool(
+        any(fact.label in _AST_EXIT_LABELS for fact in owned_statements)
+        or any(op == "jump" for op, _target in effects)
+    )
+    decision.direct_source = split.live(line, line)
+
+
 def build_inventory(
     code_body: str,
     control_subtree: Sequence[ControlSubtreeNode] | None,
@@ -1422,6 +1551,12 @@ def build_inventory(
     chosen_by_line: dict[int, list[Branch]] = {}
     for branch in all_branches:
         chosen_by_line.setdefault(branch.start, []).append(branch)
+    for line, group in chosen_by_line.items():
+        decision, alternative = _single_line_arms(
+            line, group, ast_statements, ast_call_occurrences, ast_table_ops,
+        )
+        if decision is not None:
+            decision.split_alternative = alternative
     chosen_ids = {
         BranchInventory._most_specific(group).node_id
         for group in chosen_by_line.values()
@@ -1461,6 +1596,10 @@ def build_inventory(
         branch.effect_atoms = frozenset(
             atoms(branch.direct_source, lang) if branch.direct_source else ()
         )
+        if branch.split_alternative is not None:
+            _apply_then_arm_facts(
+                branch, split, ast_statements, ast_call_occurrences,
+            )
 
     def assign_sequence_guards(children: Sequence[Branch]) -> None:
         for child in children:

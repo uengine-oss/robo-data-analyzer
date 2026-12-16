@@ -303,7 +303,10 @@ def _fw_data_type(child: dict, ctx: _FwCtx, module_id: str,
 def _fw_internal(child: dict, ctx: _FwCtx, module_id: str,
                  parent_fid: str | None, owner_routine_id: str | None) -> None:
     # CALLS/import 의 주어(caller)는 구조 부모가 아니라 소유 routine 이다 (제어문 아래여도 함수).
-    _collect_internal(child, ctx.src_path, ctx.result, owner_routine_id)
+    _collect_internal(
+        child, ctx.src_path, ctx.result, owner_routine_id,
+        control_owner_id=parent_fid,
+    )
     if child.get("type", "") == "FUNCTION_CALL":
         # foo(bar()) — 중첩 호출도 같은 소유 routine 로
         _walk_framework(child, ctx, module_id, parent_fid, owner_routine_id)
@@ -323,6 +326,7 @@ _FW_DISPATCH = {
 
 def _collect_internal(
     node: dict, src_path: str, result: ParseResult, owner_routine_id: str | None,
+    *, control_owner_id: str | None = None,
 ) -> None:
     """internal 노드 → 호출/import 단서 수집 (Neo4j 노드 X).
 
@@ -338,6 +342,9 @@ def _collect_internal(
             "call_text": node.get("name") or "",
             "file": src_path,
             "line": sl,
+            # 가장 가까운 구조 부모(IF/ELSE 등 제어 노드 또는 routine) — 한 줄에 팔이
+            # 둘 있는 분기에서 이 호출이 어느 팔 소속인지의 근거.
+            "control_owner_id": control_owner_id or "",
         })
     elif ctype in ("INCLUDE", "IMPORT"):
         result.import_refs.append({
@@ -393,12 +400,22 @@ def _bind_call_evidence(
     file_path = str(structural_calls[0].get("file") or "") if structural_calls else (
         result.modules[0].file_path if result.modules else ""
     )
+    control_owner_by_fact = {
+        fact.fact_id: str(observed.get("control_owner_id") or "")
+        for observed, fact in zip(structural_calls, facts, strict=True)
+    }
     project_scope_owned_calls(
         result,
         evidence,
         owner_id_by_definition_range=owner_id_by_definition_range,
         file_path=file_path,
     )
+    # 증거 레코드가 call_sites 를 대신하므로 구조 부모를 같은 fact id 로 옮겨 싣는다.
+    # 구조 트리가 내지 않는 생성자 호출은 부모를 모른다(빈 값).
+    for record in result.call_sites:
+        record["control_owner_id"] = control_owner_by_fact.get(
+            str(record.get("call_id") or ""), "",
+        )
 
 
 def _bind_callable_evidence(

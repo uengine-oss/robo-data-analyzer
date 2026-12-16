@@ -95,7 +95,20 @@ def build_statement_facts(
     이미 있으면 합성하지 않는다(중복 금지 — Python self 필드 등).
     """
     statements = statement_labels()
+    controls = control_structure_labels()
     by_id = {node.id: node for node in code_nodes}
+
+    def structural_owner(node: CodeNode) -> str:
+        """가장 가까운 제어 노드 또는 routine 의 id(사이의 비제어 구조 노드는 건너뜀)."""
+        current = node
+        while current.parent_id is not None:
+            parent = by_id.get(current.parent_id)
+            if parent is None:
+                return ""
+            if parent.label in controls or parent.label in ROUTINE_LABELS:
+                return parent.id
+            current = parent
+        return ""
 
     def owning_routine(node: CodeNode) -> CodeNode | None:
         current = node
@@ -136,6 +149,7 @@ def build_statement_facts(
             # 정규화한다(statement_effect_ops 소비 계약). 대입은 target 이 이미 있다.
             target=statement_target,
             operator=node.operator,
+            owner_control=structural_owner(node),
         ))
     routines_by_file: dict[str, list[CodeNode]] = defaultdict(list)
     for node in code_nodes:
