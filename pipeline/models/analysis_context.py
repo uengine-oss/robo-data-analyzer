@@ -95,6 +95,10 @@ class StatementFact:
     expression: str = ""
     target: str = ""
     operator: str = ""
+    # 가장 가까운 구조 부모(제어 노드 또는 소유 routine)의 id. 중괄호 없는 한 줄
+    # ``if (c) a(); else b();`` 처럼 팔들이 같은 줄을 나눌 때 어느 팔 소속인지의
+    # 유일한 근거다. 모르면 빈 값 — 그 줄은 팔을 나누지 않는다.
+    owner_control: str = ""
 
 
 @dataclass(frozen=True)
@@ -143,6 +147,8 @@ class CallOccurrenceFact:
     resolution_reason: str = ""
     callee_id: str = ""
     external_identity_key: str = ""
+    # 구조 부모(IF/ELSE 등 제어 노드 또는 routine) id — StatementFact.owner_control 과 같은 계약.
+    owner_control: str = ""
 
     @property
     def argument_sources(self) -> tuple[str, ...]:

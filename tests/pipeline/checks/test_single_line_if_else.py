@@ -4,11 +4,14 @@ Java 파서는 이 줄을 IF(N..N) 아래 자식 ELSE(N..N) 로 내보낸다. �
 가정 아래 ELSE(더 깊은 쪽)가 그 줄의 대표가 되어, else 행의 ``!CN`` 이 조건 원문을
 찾지 못하고 ``branch condition source missing`` 으로 run 전체가 멈췄다.
 
-제어 노드에 열 좌표가 없어 두 팔(then/else)의 효과를 줄로는 나눌 수 없다. 조건만
-찾아 붙이면 ``not (x > 0) → accept(); reject()`` 라는 틀린 규칙이 된다. 그래서 그 행은
-규칙 의무에서 빼고 finding 으로만 남기며 run 은 계속된다. 여러 줄 · 중괄호 형상은
-결과가 바뀌지 않아야 한다.
+- 그 줄 효과마다 구조 부모(owner_control)를 알면 then 팔은 정상 규칙
+  (``x > 0 → accept()``)이 되고, else 팔은 규칙 ID(줄 하나에 규칙 하나) 때문에
+  finding 으로만 남는다.
+- 구조 부모를 모르면 팔을 나눌 수 없으므로 그 행을 규칙 의무에서 빼고 finding 으로 남긴다.
+- 어느 쪽이든 ``not (x > 0) → accept(); reject()`` 같은 틀린 규칙은 없고 run 은 계속된다.
+여러 줄 · 중괄호 형상은 결과가 바뀌지 않아야 한다.
 """
+import dataclasses
 import json
 import tempfile
 import unittest
@@ -31,7 +34,7 @@ from pipeline.execution.run_output_context import (
     reset_run_dir,
     set_run_dir,
 )
-from pipeline.models.analysis_context import ControlSubtreeNode
+from pipeline.models.analysis_context import ControlSubtreeNode, StatementFact
 from tests.pipeline.parser_call_fixtures import parser_call_occurrences
 
 
@@ -42,24 +45,109 @@ def _routine() -> CodeNode:
     )
 
 
-def _one_line():
-    source = "\n".join([
-        "void f(int x) {",                          # 1
-        "  init();",                                # 2
-        "  if (x > 0) accept(); else reject();",    # 3
-        "  done();",                                # 4
-        "}",                                        # 5
-    ])
-    tree = [ControlSubtreeNode(
+_ONE_LINE_SOURCE = "\n".join([
+    "void f(int x) {",                          # 1
+    "  init();",                                # 2
+    "  if (x > 0) accept(); else reject();",    # 3
+    "  done();",                                # 4
+    "}",                                        # 5
+])
+_OWNERS = {2: "t:f", 3: None, 4: "t:f"}
+
+
+def _one_line_tree():
+    return [ControlSubtreeNode(
         "if@3", "IF", 3, 3, expression="x > 0",
         children=[ControlSubtreeNode("else@3", "ELSE", 3, 3)],
     )]
+
+
+def _one_line():
+    """구조 부모를 모르는 호출 — 팔을 나눌 수 없는 형상."""
     return build_inventory(
-        source, tree, "java", statements=(),
+        _ONE_LINE_SOURCE, _one_line_tree(), "java", statements=(),
         call_occurrences=parser_call_occurrences(
             ((2, "init"), (3, "accept"), (3, "reject"), (4, "done"))
         ),
     )
+
+
+def _one_line_owned(owners=("t:f", "if@3", "else@3", "t:f")):
+    """framework 리더가 싣는 구조 부모가 있는 형상."""
+    calls = parser_call_occurrences(
+        ((2, "init"), (3, "accept"), (3, "reject"), (4, "done"))
+    )
+    return build_inventory(
+        _ONE_LINE_SOURCE, _one_line_tree(), "java", statements=(),
+        call_occurrences=tuple(
+            dataclasses.replace(call, owner_control=owner)
+            for call, owner in zip(calls, owners)
+        ),
+    )
+
+
+class SingleLineThenArmRuleTest(unittest.TestCase):
+
+    def test_then_arm_becomes_rule_and_no_wrong_rule(self):
+        inventory = _one_line_owned()
+        self.assertEqual([2, 3, 4], required_rule_rows(inventory))
+        self.assertEqual({}, unseparated_rule_rows(inventory))
+        record = build_rule_audit_record(_routine(), inventory)
+        rules = {rule["anchor_line"]: rule for rule in record["rules"]}
+        self.assertEqual('F("x > 0")', rules[3]["structural_condition"])
+        self.assertEqual(['call("accept", None, [])'], rules[3]["structural_effects"])
+        for rule in record["rules"]:
+            self.assertNotIn("not (", str(rule["structural_condition"]))
+            self.assertNotIn('call("reject", None, [])', rule["structural_effects"])
+        row = record["evidence"]["rows"]["R3"]
+        self.assertEqual("decision", row["role"])
+        self.assertEqual(["C3"], row["when"])
+        self.assertNotIn("nested_control", row)
+
+    def test_else_arm_is_left_as_finding(self):
+        inventory = _one_line_owned()
+        findings = unseparated_row_findings(_routine(), inventory)
+        self.assertEqual(["t:f::R-3::else"], [item.target_id for item in findings])
+        self.assertEqual((3,), findings[0].coordinates)
+        self.assertEqual("unavailable", findings[0].status)
+
+    def test_assignment_arms_split_by_owner(self):
+        source = "\n".join([
+            "String f(boolean ok) {",                                  # 1
+            "  String result;",                                       # 2
+            '  if (ok) result = "OK"; else result = "FAIL";',        # 3
+            "  return result;",                                       # 4
+            "}",                                                      # 5
+        ])
+        tree = [ControlSubtreeNode(
+            "if@3", "IF", 3, 3, expression="ok",
+            children=[ControlSubtreeNode("else@3", "ELSE", 3, 3)],
+        )]
+        inventory = build_inventory(
+            source, tree, "java",
+            statements=(
+                StatementFact("a1", "ASSIGNMENT", 3, 3, expression='"OK"',
+                              target="result", operator="=", owner_control="if@3"),
+                StatementFact("a2", "ASSIGNMENT", 3, 3, expression='"FAIL"',
+                              target="result", operator="=", owner_control="else@3"),
+                StatementFact("r4", "RETURN", 4, 4, expression="result",
+                              owner_control="t:f"),
+            ),
+            call_occurrences=(),
+        )
+        self.assertIn(3, required_rule_rows(inventory))
+        record = build_rule_audit_record(_routine(), inventory)
+        rule = next(item for item in record["rules"] if item["anchor_line"] == 3)
+        self.assertEqual('F("ok")', rule["structural_condition"])
+        self.assertEqual(1, len(rule["structural_effects"]))
+        self.assertEqual('set(F("result"), F("\\"OK\\""))', rule["structural_effects"][0])
+        self.assertNotIn("FAIL", json.dumps(record["rules"], ensure_ascii=False))
+
+    def test_unknown_owner_on_line_keeps_finding_path(self):
+        # 같은 줄 호출 하나라도 구조 부모를 모르면 나누지 않는다.
+        inventory = _one_line_owned(owners=("t:f", "if@3", "", "t:f"))
+        self.assertEqual([2, 4], required_rule_rows(inventory))
+        self.assertEqual([3], sorted(unseparated_rule_rows(inventory)))
 
 
 class SingleLineIfElseTest(unittest.TestCase):

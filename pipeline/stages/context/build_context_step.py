@@ -415,6 +415,7 @@ def build_parser_call_evidence(
                 external_identity_key=str(
                     resolution.get("external_identity_key") or ""
                 ),
+                owner_control=str(site.get("control_owner_id") or ""),
             )
         call_occurrences_by_fn.setdefault(caller, []).append(
             occurrence

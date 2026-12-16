@@ -101,8 +101,13 @@ def persist_rule_audit(
 def unseparated_row_findings(
     routine: CodeNode, inventory: BranchInventory,
 ) -> list[AnalysisFinding]:
-    """Rule 의무에서 빠진 행(줄 좌표로 팔을 나눌 수 없음)을 행마다 finding 하나로."""
-    return [
+    """규칙이 되지 못한 자리를 행마다 finding 하나로.
+
+    - 줄 좌표로 팔을 나눌 수 없어 Rule 의무에서 빠진 행.
+    - 한 줄 ``if (c) a(); else b();`` 에서 then 팔은 규칙이 되었지만 else 팔은 같은
+      줄이라 규칙 ID(줄 하나에 규칙 하나)를 가질 수 없어 남긴 대안 팔.
+    """
+    findings = [
         AnalysisFinding(
             concern="branch_inventory",
             status="unavailable",
@@ -113,6 +118,21 @@ def unseparated_row_findings(
         )
         for line, reason in sorted(unseparated_rule_rows(inventory).items())
     ]
+    findings.extend(
+        AnalysisFinding(
+            concern="branch_inventory",
+            status="unavailable",
+            target_id=f"{routine.id}::R-{line}::else",
+            coordinates=(line,),
+            reasons=(
+                "한 줄 if/else 의 else 팔은 then 규칙과 줄 좌표가 같아 규칙으로 "
+                "만들지 않음(then 팔만 규칙)",
+            ),
+            evidence_rule="branch-inventory/single-line-else-arm",
+        )
+        for line in sorted(inventory.dropped_alternative_arms())
+    )
+    return findings
 
 
 def _record_unseparated_rows(routine: CodeNode, inventory: BranchInventory) -> None:
